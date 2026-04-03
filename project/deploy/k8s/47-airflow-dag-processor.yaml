@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-dag-processor
+  namespace: llms
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-dag-processor
+  template:
+    metadata:
+      labels:
+        app: airflow-dag-processor
+    spec:
+      serviceAccountName: airflow
+      volumes:
+        - name: dags
+          hostPath:
+            path: /srv/orion/airflow-dags
+            type: DirectoryOrCreate
+      containers:
+        - name: dag-processor
+          image: apache/airflow:latest
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+            - secretRef:
+                name: airflow-secrets
+            - secretRef:
+                name: airflow-jwt
+
+          volumeMounts:
+            - name: dags
+              mountPath: /opt/airflow/dags
+          command: ["bash"]
+          args:
+            - "-lc"
+            - |
+              pip install --no-cache-dir requests  "airflow-ai-sdk[openai]"
+              airflow db migrate
+              airflow dag-processor

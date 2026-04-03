@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openclaw-config
+  namespace: llms
+data:
+  openclaw.json: |
+    {
+      "gateway": {
+        "mode": "local",
+        "controlUi": {
+          "allowInsecureAuth": true
+        }
+      },
+      "providers": {
+        "openai": {
+          "baseUrl": "http://coder-30b-q4km-svc.llms.svc.cluster.local:8000/v1",
+          "apiKey": "sk-local",
+          "models": [
+            {
+              "id": "GLM-4.7-Flash-Q4_K_M",
+              "type": "chat"
+            }
+          ]
+        }
+      }
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openclaw
+  namespace: llms
+  annotations:
+    # Added <Egress/5353/UDP/DNS> to the list
+    io.cilium.proxy-visibility: "<Egress/53/UDP/DNS>,<Egress/5353/UDP/DNS>,<Egress/3000/TCP/HTTP>,<Egress/8080/TCP/HTTP>"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openclaw
+  template:
+    metadata:
+      labels:
+        app: openclaw
+      annotations:
+        container.apparmor.security.beta.kubernetes.io/openclaw: runtime/default
+    spec:
+      securityContext:
+        runAsUser: 11001
+        runAsGroup: 11001
+        fsGroup: 11001
+        fsGroupChangePolicy: Always
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: openclaw
+          image: openclaw:local
+          imagePullPolicy: IfNotPresent
+
+          command: ["/bin/bash", "-lc"]
+          args:
+            - |
+              set -euo pipefail
+
+              mkdir -p /var/lib/openclaw \
+                       /var/lib/openclaw/.config \
+                       /var/lib/openclaw/.local/share \
+                       /var/lib/openclaw/.cache
+
+              cp /etc/openclaw/openclaw.json /var/lib/openclaw/openclaw.json
+
+              for entry in /app/dist/index.js /app/dist/main.js /app/index.js; do
+                if [ -f "$entry" ]; then
+                  exec node "$entry" gateway \
+                    --allow-unconfigured \
+                    --bind lan \
+                    --port 18789
+                fi
+              done
+
+              echo "FATAL: no openclaw entry file found" >&2
+              exit 1
+
+          ports:
+            - name: http
+              containerPort: 18789
+
+          env:
+            - name: OPENCLAW_HOME
+              value: /var/lib/openclaw
+            - name: HOME
+              value: /var/lib/openclaw
+            - name: XDG_CONFIG_HOME
+              value: /var/lib/openclaw/.config
+            - name: XDG_DATA_HOME
+              value: /var/lib/openclaw/.local/share
+            - name: XDG_CACHE_HOME
+              value: /var/lib/openclaw/.cache
+
+            - name: OPENCLAW_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: gateway_token
+
+            - name: OPENCLAW_CONTROL_UI_BASE_PATH
+              value: "/openclaw/"
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+
+          readinessProbe:
+            tcpSocket:
+              port: 18789
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: 18789
+            initialDelaySeconds: 30
+            periodSeconds: 20
+
+          volumeMounts:
+            - name: openclaw-state
+              mountPath: /var/lib/openclaw
+            - name: openclaw-state
+              mountPath: /.openclaw
+            - name: openclaw-config
+              mountPath: /etc/openclaw/openclaw.json
+              subPath: openclaw.json
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+
+      volumes:
+        - name: openclaw-state
+          hostPath:
+            path: /srv/orion/openclaw
+            type: Directory
+        - name: openclaw-config
+          configMap:
+            name: openclaw-config
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openclaw-svc
+  namespace: llms
+spec:
+  selector:
+    app: openclaw
+  ports:
+    - name: http
+      port: 18789
+      targetPort: 18789
+  type: ClusterIP

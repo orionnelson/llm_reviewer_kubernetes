@@ -1,0 +1,117 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openclaw-default-deny
+  namespace: llms
+spec:
+  podSelector:
+    matchLabels:
+      app: openclaw
+  policyTypes: ["Ingress","Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opencode-default-deny
+  namespace: llms
+spec:
+  podSelector:
+    matchLabels:
+      app: opencode
+  policyTypes: ["Ingress","Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openclaw-allow-ingress
+  namespace: llms
+spec:
+  podSelector:
+    matchLabels:
+      app: openclaw
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}   # tighten later to only the pods that should reach it
+      ports:
+        - protocol: TCP
+          port: 18789
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opencode-allow-ingress
+  namespace: llms
+spec:
+  podSelector:
+    matchLabels:
+      app: opencode
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}   # tighten later
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openclaw-allow-egress
+  namespace: llms
+spec:
+  podSelector:
+    matchLabels:
+      app: openclaw
+  policyTypes: ["Egress"]
+  egress:
+    # DNS (cluster)
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+    # Llama.cpp pod (your Deployment listens on 8080; service is 8000)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: coder-30b-q4km
+      ports:
+        - protocol: TCP
+          port: 8080
+
+    # OpenCode
+    - to:
+        - podSelector:
+            matchLabels:
+              app: opencode
+      ports:
+        - protocol: TCP
+          port: 3000
+
+    # SearXNG
+    - to:
+        - podSelector:
+            matchLabels:
+              app: searxng
+      ports:
+        - protocol: TCP
+          port: 8080
+    # OpenAI auth.openai.com (IP pinned)
+    - to:
+        - ipBlock:
+            cidr: 172.64.146.15/32
+      ports:
+        - protocol: TCP
+          port: 443
+
+    # OpenAI api.openai.com (IP pinned)
+    - to:
+        - ipBlock:
+            cidr: 162.159.140.245/32
+      ports:
+        - protocol: TCP
+          port: 443

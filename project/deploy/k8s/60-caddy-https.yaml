@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: caddy-openclaw
+  namespace: llms
+data:
+  Caddyfile: |
+    openclaw.smol-kitten.local {
+      tls /tls/tls.crt /tls/tls.key
+
+    reverse_proxy openclaw-svc.llms.svc.cluster.local:18789 {
+        transport http {
+          dial_timeout 30s
+          response_header_timeout 300s
+          read_timeout 14400s
+          write_timeout 14400s
+        }
+      }
+    }
+
+    opencode.smol-kitten.local {
+      tls /tls/tls.crt /tls/tls.key
+
+      reverse_proxy opencode-svc.llms.svc.cluster.local:3000
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caddy-https
+  namespace: llms
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: caddy-https
+  template:
+    metadata:
+      labels:
+        app: caddy-https
+    spec:
+      containers:
+        - name: caddy
+          image: caddy:2
+          ports:
+            - containerPort: 443
+              name: https
+          volumeMounts:
+            - name: caddyfile
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: caddyfile
+          configMap:
+            name: caddy-openclaw
+        - name: tls
+          secret:
+            secretName: smol-kitten-local-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: caddy-https
+  namespace: llms
+spec:
+  type: NodePort
+  selector:
+    app: caddy-https
+  ports:
+    - name: https
+      port: 443
+      targetPort: 443
+      nodePort: 30443

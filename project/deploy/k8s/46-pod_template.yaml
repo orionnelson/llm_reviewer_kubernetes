@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-pod-template
+  namespace: llms
+data:
+  pod_template.yaml: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      labels:
+        app: airflow-task
+    spec:
+      serviceAccountName: airflow
+      restartPolicy: Never
+
+      securityContext:
+        runAsUser: 50000
+        runAsGroup: 0
+        fsGroup: 0
+        fsGroupChangePolicy: "OnRootMismatch"
+
+      initContainers:
+        - name: install-airflow-ai-sdk
+          image: apache/airflow:latest
+          imagePullPolicy: IfNotPresent
+          command: ["bash","-lc"]
+          args:
+            - |
+              python -m pip install --no-cache-dir -t /opt/airflow/extra "airflow-ai-sdk[openai]"
+          volumeMounts:
+            - name: extra-python
+              mountPath: /opt/airflow/extra
+
+      containers:
+        - name: base
+          image: apache/airflow:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+            - secretRef:
+                name: airflow-secrets
+            - secretRef:
+                name: airflow-jwt
+          env:
+            - name: PYTHONPATH
+              value: /opt/airflow/extra
+          volumeMounts:
+            - name: dags
+              mountPath: /opt/airflow/dags
+              readOnly: true
+            - name: logs
+              mountPath: /opt/airflow/logs
+            - name: extra-python
+              mountPath: /opt/airflow/extra
+
+      volumes:
+        - name: dags
+          hostPath:
+            path: /srv/orion/airflow-dags
+            type: DirectoryOrCreate
+        - name: logs
+          hostPath:
+            path: /srv/orion/airflow-logs
+            type: DirectoryOrCreate
+        - name: extra-python
+          emptyDir: {}

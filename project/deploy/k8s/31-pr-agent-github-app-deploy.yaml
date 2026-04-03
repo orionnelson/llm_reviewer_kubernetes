@@ -39,6 +39,12 @@ spec:
               #value: "dummy-local-key"
             - name: PROVIDER
               value: "github_app"
+            - name: LITELLM_TIMEOUT
+              value: "700"
+            - name: LITELLM_API_TIMEOUT
+              value: "700"
+
+
 
             # Safety: ensure github.ratelimit_retries exists
             - name: GITHUB__RATELIMIT_RETRIES

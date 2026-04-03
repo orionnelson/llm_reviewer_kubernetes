@@ -1,0 +1,43 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openclaw-egress-openai
+  namespace: llms
+spec:
+  endpointSelector:
+    matchLabels:
+      app: openclaw
+  egress:
+    - toFQDNs:
+        - matchName: auth.openai.com
+        - matchName: api.openai.com
+        - matchName: chatgpt.com
+        - matchName: cv.or9.ca
+        - matchName: or9.ca
+        - matchName: bootstrap.pypa.io
+        - matchName: pypi.org
+        - matchName: nmode.ca
+
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "443"
+              protocol: UDP
+            - port: "5353"
+              protocol: UDP
+          # This enables L7 visibility for HTTPS/TLS (sni-based) or HTTP
+          # Note: TLS inspection requires certificate setup; this usually 
+          # just provides L7 flow metadata for FQDNs.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            "k8s-app": kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+          rules:
+            dns:
+              - matchPattern: "*" # Enables L7 DNS visibility in Hubble UI
+
