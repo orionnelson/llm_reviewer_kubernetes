@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-config
+  namespace: llms
+data:
+  AIRFLOW__CORE__EXECUTOR: "KubernetesExecutor"
+  AIRFLOW__KUBERNETES_EXECUTOR__NAMESPACE: "llms"
+  AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+
+  AIRFLOW__KUBERNETES_EXECUTOR__WORKER_CONTAINER_REPOSITORY: "apache/airflow"
+  AIRFLOW__KUBERNETES_EXECUTOR__WORKER_CONTAINER_TAG: "latest"
+  AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-web.llms.svc.cluster.local:8080/execution/"
+  AIRFLOW__WEBSERVER__BASE_URL: "http://airflow-web.llms.svc.cluster.local:8080"
+
+
+  AIRFLOW__KUBERNETES_EXECUTOR__IN_CLUSTER: "True"
+  AIRFLOW__KUBERNETES_EXECUTOR__POD_TEMPLATE_FILE: /opt/airflow/pod_templates/pod_template.yaml
+ 
+  AIRFLOW__KUBERNETES_EXECUTOR__DELETE_WORKER_PODS: "True"
+  AIRFLOW__KUBERNETES_EXECUTOR__IN_CLUSTER: "True"
+
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+
+  AIRFLOW__LOGGING__LOGGING_LEVEL: "INFO"
+
+  AIRFLOW__API__SECRET_KEY: "SET_VIA_SECRET"
