@@ -1,0 +1,81 @@
+{{- if and .Values.airflow.enabled .Values.airflow.persistence.dags.enabled (.Values.airflow.persistence.dags.usePVC | default false) (not .Values.airflow.persistence.dags.existingClaim) .Values.airflow.persistence.dags.hostPath }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "%s-airflow-dags-pv" (include "llms.fullname" .) | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.airflow.persistence.dags.size | quote }}
+  volumeMode: Filesystem
+  accessModes:
+    {{- toYaml .Values.airflow.persistence.dags.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: {{ .Values.airflow.persistence.dags.hostPath | quote }}
+---
+{{- end }}
+{{- if and .Values.airflow.enabled .Values.airflow.persistence.dags.enabled (.Values.airflow.persistence.dags.usePVC | default false) (not .Values.airflow.persistence.dags.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-dags
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.airflow.persistence.dags.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.airflow.persistence.dags.size | quote }}
+  {{- if .Values.airflow.persistence.dags.hostPath }}
+  storageClassName: ""
+  volumeName: {{ printf "%s-airflow-dags-pv" (include "llms.fullname" .) | quote }}
+  {{- else }}
+  {{- include "llms.storageClassName" . | nindent 2 }}
+  {{- end }}
+---
+{{- end }}
+{{- if and .Values.airflow.enabled .Values.airflow.persistence.logs.enabled (.Values.airflow.persistence.logs.usePVC | default false) (not .Values.airflow.persistence.logs.existingClaim) .Values.airflow.persistence.logs.hostPath }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "%s-airflow-logs-pv" (include "llms.fullname" .) | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.airflow.persistence.logs.size | quote }}
+  volumeMode: Filesystem
+  accessModes:
+    {{- toYaml .Values.airflow.persistence.logs.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: {{ .Values.airflow.persistence.logs.hostPath | quote }}
+---
+{{- end }}
+{{- if and .Values.airflow.enabled .Values.airflow.persistence.logs.enabled (.Values.airflow.persistence.logs.usePVC | default false) (not .Values.airflow.persistence.logs.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-logs
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.airflow.persistence.logs.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.airflow.persistence.logs.size | quote }}
+  {{- if .Values.airflow.persistence.logs.hostPath }}
+  storageClassName: ""
+  volumeName: {{ printf "%s-airflow-logs-pv" (include "llms.fullname" .) | quote }}
+  {{- else }}
+  {{- include "llms.storageClassName" . | nindent 2 }}
+  {{- end }}
+{{- end }}

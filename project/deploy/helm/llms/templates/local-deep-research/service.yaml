@@ -1,0 +1,20 @@
+{{- if .Values.localDeepResearch.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: local-deep-research-svc
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.localDeepResearch.service.type | quote }}
+  selector:
+    app: local-deep-research
+  ports:
+    - name: http
+      port: {{ .Values.localDeepResearch.service.port }}
+      targetPort: {{ .Values.localDeepResearch.service.targetPort }}
+      {{- if eq .Values.localDeepResearch.service.type "NodePort" }}
+      nodePort: {{ .Values.localDeepResearch.service.nodePort }}
+      {{- end }}
+{{- end }}

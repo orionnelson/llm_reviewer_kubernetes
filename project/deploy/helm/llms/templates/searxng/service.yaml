@@ -1,0 +1,17 @@
+{{- if .Values.searxng.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: searxng
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.searxng.service.type | quote }}
+  selector:
+    app: searxng
+  ports:
+    - name: http
+      port: {{ .Values.searxng.service.port }}
+      targetPort: 8080
+{{- end }}

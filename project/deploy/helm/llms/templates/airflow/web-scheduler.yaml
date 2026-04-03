@@ -1,0 +1,169 @@
+{{- if .Values.airflow.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-web
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.airflow.service.type | quote }}
+  selector:
+    app: airflow-web
+  ports:
+    - name: http
+      port: {{ .Values.airflow.service.port }}
+      targetPort: {{ .Values.airflow.service.targetPort }}
+      {{- if eq .Values.airflow.service.type "NodePort" }}
+      nodePort: {{ .Values.airflow.service.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-web
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-web
+  template:
+    metadata:
+      labels:
+        app: airflow-web
+        app.kubernetes.io/name: "airflow-web"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      serviceAccountName: airflow
+      volumes:
+        - name: dags
+          {{- if (.Values.airflow.persistence.dags.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-dags" .Values.airflow.persistence.dags.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.dags.hostPath is required when airflow.persistence.dags.usePVC=false" .Values.airflow.persistence.dags.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: logs
+          {{- if (.Values.airflow.persistence.logs.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-logs" .Values.airflow.persistence.logs.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.logs.hostPath is required when airflow.persistence.logs.usePVC=false" .Values.airflow.persistence.logs.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: pod-templates
+          configMap:
+            name: airflow-pod-template
+            items:
+              - key: pod_template.yaml
+                path: pod_template.yaml
+      containers:
+        - name: webserver
+          image: {{ printf "%s:%s" .Values.airflow.image.repository .Values.airflow.image.tag | quote }}
+          imagePullPolicy: {{ .Values.airflow.image.pullPolicy | quote }}
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+            - secretRef:
+                name: {{ .Values.airflow.secrets.airflowSecrets.name | quote }}
+            - secretRef:
+                name: {{ .Values.airflow.secrets.jwt.name | quote }}
+          volumeMounts:
+            - name: dags
+              mountPath: /opt/airflow/dags
+            - name: logs
+              mountPath: /opt/airflow/logs
+            - name: pod-templates
+              mountPath: /opt/airflow/pod_templates
+              readOnly: true
+          command: ["bash", "-lc"]
+          args:
+            - |
+              pip install --no-cache-dir "apache-airflow[cncf.kubernetes]" requests "airflow-ai-sdk[openai]"
+              airflow db migrate
+              airflow api-server
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-scheduler
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-scheduler
+  template:
+    metadata:
+      labels:
+        app: airflow-scheduler
+        app.kubernetes.io/name: "airflow-scheduler"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      serviceAccountName: airflow
+      volumes:
+        - name: dags
+          {{- if (.Values.airflow.persistence.dags.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-dags" .Values.airflow.persistence.dags.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.dags.hostPath is required when airflow.persistence.dags.usePVC=false" .Values.airflow.persistence.dags.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: logs
+          {{- if (.Values.airflow.persistence.logs.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-logs" .Values.airflow.persistence.logs.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.logs.hostPath is required when airflow.persistence.logs.usePVC=false" .Values.airflow.persistence.logs.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: pod-templates
+          configMap:
+            name: airflow-pod-template
+            items:
+              - key: pod_template.yaml
+                path: pod_template.yaml
+      containers:
+        - name: scheduler
+          image: {{ printf "%s:%s" .Values.airflow.image.repository .Values.airflow.image.tag | quote }}
+          imagePullPolicy: {{ .Values.airflow.image.pullPolicy | quote }}
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+            - secretRef:
+                name: {{ .Values.airflow.secrets.airflowSecrets.name | quote }}
+            - secretRef:
+                name: {{ .Values.airflow.secrets.jwt.name | quote }}
+          volumeMounts:
+            - name: dags
+              mountPath: /opt/airflow/dags
+            - name: logs
+              mountPath: /opt/airflow/logs
+            - name: pod-templates
+              mountPath: /opt/airflow/pod_templates
+              readOnly: true
+          command: ["bash", "-lc"]
+          args:
+            - |
+              pip install --no-cache-dir "apache-airflow[cncf.kubernetes]" requests "airflow-ai-sdk[openai]"
+              airflow db migrate
+              airflow scheduler
+{{- end }}

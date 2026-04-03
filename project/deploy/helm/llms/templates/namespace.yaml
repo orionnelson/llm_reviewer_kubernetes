@@ -1,0 +1,8 @@
+{{- if .Values.global.namespace.create }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.global.namespace.name | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+{{- end }}

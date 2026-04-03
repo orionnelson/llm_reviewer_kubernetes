@@ -1,0 +1,176 @@
+{{- if .Values.openclaw.enabled }}
+{{- $ns := include "llms.namespace" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openclaw
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openclaw
+  template:
+    metadata:
+      labels:
+        app: openclaw
+        app.kubernetes.io/name: "openclaw"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      securityContext:
+        runAsUser: 11001
+        runAsGroup: 11001
+        fsGroup: 11001
+        fsGroupChangePolicy: Always
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: openclaw
+          image: {{ printf "%s:%s" .Values.openclaw.image.repository .Values.openclaw.image.tag | quote }}
+          imagePullPolicy: {{ .Values.openclaw.image.pullPolicy | quote }}
+
+          command: ["/bin/bash", "-lc"]
+          args:
+            - |
+              set -euo pipefail
+
+              mkdir -p /var/lib/openclaw \
+                       /var/lib/openclaw/.config \
+                       /var/lib/openclaw/.local/share \
+                       /var/lib/openclaw/.cache
+
+              # If a config was provided (Secret/ExternalSecret), use it. Otherwise write a minimal
+              # config so the gateway can start.
+              if [ -f /etc/openclaw/openclaw.json ]; then
+                cp /etc/openclaw/openclaw.json /var/lib/openclaw/openclaw.json
+              else
+                cat > /var/lib/openclaw/openclaw.json <<'JSON'
+                {
+                  "gateway": {
+                    "mode": "local",
+                    "controlUi": { "allowInsecureAuth": true }
+                  },
+                  "providers": {
+                    "openai": {
+                      "baseUrl": "http://coder-30b-q4km-svc.{{ $ns }}.svc.cluster.local:8000/v1",
+                      "apiKey": "sk-local",
+                      "models": []
+                    }
+                  }
+                }
+                JSON
+              fi
+
+              for entry in /app/dist/index.js /app/dist/main.js /app/index.js; do
+                if [ -f "$entry" ]; then
+                  exec node "$entry" gateway \
+                    --allow-unconfigured \
+                    --bind lan \
+                    --port 18789
+                fi
+              done
+
+              echo "FATAL: no openclaw entry file found" >&2
+              exit 1
+
+          ports:
+            - name: http
+              containerPort: 18789
+
+          env:
+            - name: OPENCLAW_HOME
+              value: /var/lib/openclaw
+            - name: HOME
+              value: /var/lib/openclaw
+            - name: XDG_CONFIG_HOME
+              value: /var/lib/openclaw/.config
+            - name: XDG_DATA_HOME
+              value: /var/lib/openclaw/.local/share
+            - name: XDG_CACHE_HOME
+              value: /var/lib/openclaw/.cache
+
+            - name: OPENCLAW_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.openclaw.secrets.gatewayToken.name | quote }}
+                  key: gateway_token
+
+            - name: OPENCLAW_CONTROL_UI_BASE_PATH
+              value: "/openclaw/"
+
+            - name: OPENCLAW_AIRFLOW_DAGS_DIR
+              value: {{ .Values.openclaw.airflow.dagsMountPath | quote }}
+            - name: OPENCLAW_AIRFLOW_API_BASE_URL
+              value: {{ default (printf "http://airflow-web.%s.svc.cluster.local:8080" $ns) .Values.openclaw.airflow.apiBaseUrl | quote }}
+
+          envFrom:
+            - secretRef:
+                name: {{ .Values.openclaw.secrets.airflowClient.name | quote }}
+                optional: true
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+
+          readinessProbe:
+            tcpSocket:
+              port: 18789
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: 18789
+            initialDelaySeconds: 30
+            periodSeconds: 20
+
+          volumeMounts:
+            - name: openclaw-state
+              mountPath: /var/lib/openclaw
+            - name: openclaw-state
+              mountPath: /.openclaw
+            - name: openclaw-config
+              mountPath: /etc/openclaw
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{ if and .Values.airflow.enabled .Values.airflow.persistence.dags.enabled }}
+            - name: airflow-dags
+              mountPath: {{ .Values.openclaw.airflow.dagsMountPath | quote }}
+            {{ end }}
+
+      volumes:
+        - name: openclaw-state
+          {{- if (.Values.openclaw.persistence.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "openclaw-state" .Values.openclaw.persistence.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "openclaw.persistence.hostPath is required when openclaw.persistence.usePVC=false" .Values.openclaw.persistence.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: openclaw-config
+          secret:
+            secretName: {{ .Values.openclaw.secrets.config.name | quote }}
+            optional: true
+        {{ if and .Values.airflow.enabled .Values.airflow.persistence.dags.enabled }}
+        - name: airflow-dags
+          {{- if (.Values.airflow.persistence.dags.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-dags" .Values.airflow.persistence.dags.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.dags.hostPath is required when airflow.persistence.dags.usePVC=false" .Values.airflow.persistence.dags.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        {{ end }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

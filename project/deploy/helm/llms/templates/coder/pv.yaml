@@ -1,0 +1,18 @@
+{{- if and .Values.coder.enabled .Values.coder.persistence.enabled (.Values.coder.persistence.usePVC | default false) (not .Values.coder.persistence.existingClaim) .Values.coder.persistence.hostPath }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "%s-coder-models-pv" (include "llms.fullname" .) | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.coder.persistence.size | quote }}
+  volumeMode: Filesystem
+  accessModes:
+    {{- toYaml .Values.coder.persistence.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: {{ .Values.coder.persistence.hostPath | quote }}
+{{- end }}

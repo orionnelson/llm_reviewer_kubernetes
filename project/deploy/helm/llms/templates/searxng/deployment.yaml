@@ -1,0 +1,43 @@
+{{- if .Values.searxng.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: searxng
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: searxng
+  template:
+    metadata:
+      labels:
+        app: searxng
+        # Hubble UI tends to display `app.kubernetes.io/name` as `name`.
+        # Since this chart deploys multiple apps, set the pod-level name per component.
+        app.kubernetes.io/name: "searxng"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: searxng
+          image: {{ printf "%s:%s" .Values.searxng.image.repository .Values.searxng.image.tag | quote }}
+          imagePullPolicy: {{ .Values.searxng.image.pullPolicy | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20
+{{- end }}

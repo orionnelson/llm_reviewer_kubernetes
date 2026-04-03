@@ -1,0 +1,342 @@
+global:
+  # If you want the chart to create the namespace. Prefer `helm ... --create-namespace`.
+  namespace:
+    create: false
+    name: llms
+
+  labels: {}
+
+  imagePullSecrets: []
+
+  podSecurityContext:
+    # Shared fsGroup for volumes that need to be writable by multiple apps (airflow + openclaw + opencode)
+    fsGroup: 11001
+    fsGroupChangePolicy: OnRootMismatch
+
+externalSecrets:
+  enabled: true
+  # External Secrets Operator must be installed (external-secrets.io CRDs).
+  # Provide your SecretStore/ClusterSecretStore name here.
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: llms-secret-store
+  refreshInterval: 1h
+
+storage:
+  # Default StorageClass for PVCs (empty = cluster default).
+  storageClassName: ""
+
+coder:
+  enabled: true
+  image:
+    repository: ghcr.io/ggml-org/llama.cpp
+    tag: server-cuda-b7549
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 8000
+    nodePort: 32081
+  env:
+    LLAMA_ARG_MODELS_DIR: /models
+    LLAMA_ARG_MODELS_MAX: "2"
+    LLAMA_ARG_CTX_SIZE: "40960"
+    LLAMA_ARG_THREADS: "16"
+    LLAMA_ARG_PORT: "8080"
+  resources:
+    requests:
+      cpu: "8"
+      memory: 16Gi
+    limits:
+      cpu: "16"
+      memory: 50Gi
+  persistence:
+    enabled: true
+    existingClaim: ""
+    # Match the original manifests: mount the hostPath directly (no PVC/PV).
+    # Set `usePVC=true` if you want PVC-backed storage instead.
+    usePVC: false
+    # Single-node lab option: set a hostPath to have this chart create a static PV
+    # and bind the PVC to it (no StorageClass required).
+    # Example: /srv/orion/llms2/coder-models
+    hostPath: "/srv/orion/llms2/coder-models"
+    accessModes: ["ReadWriteOnce"]
+    size: 200Gi
+
+prAgent:
+  enabled: true
+  image:
+    repository: codiumai/pr-agent
+    tag: github_app
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 80
+    targetPort: 3000
+    nodePort: 32080
+  config:
+    model: qwen3-coder-30b-local
+    fallbackModels:
+      - qwen3-coder-30b-local
+    customModelMaxTokens: 8192
+    aiTimeoutSeconds: 700
+  secrets:
+    # Secret created by ExternalSecret (or provided externally) must contain key `.secrets.toml`.
+    k8sSecretName: pr-agent-settings
+    # Lab option: have Helm create the Secret instead of ExternalSecret.
+    # Provide the file contents via:
+    # `--set-file prAgent.secrets.secretsToml=./.secrets.toml --set prAgent.secrets.create=true --set externalSecrets.enabled=false`
+    create: false
+    secretsToml: "./.secrets.toml"
+    externalSecret:
+      enabled: true
+      remoteRefKey: llms/pr-agent/pr-agent-settings
+
+searxng:
+  enabled: true
+  image:
+    repository: searxng/searxng
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+
+localDeepResearch:
+  enabled: true
+  image:
+    repository: localdeepresearch/local-deep-research
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 80
+    targetPort: 5000
+    nodePort: 32082
+  env:
+    LDR_WEB_HOST: "0.0.0.0"
+    LDR_WEB_PORT: "5000"
+    LDR_DATA_DIR: "/data"
+  secrets:
+    # Secret must contain key `LDR_LLM_OPENAI_ENDPOINT_API_KEY`.
+    k8sSecretName: local-deep-research-secrets
+    # Lab option: have Helm create the Secret instead of ExternalSecret.
+    # Provide the value via:
+    # `--set-string localDeepResearch.secrets.apiKey=... --set localDeepResearch.secrets.create=true --set externalSecrets.enabled=false`
+    create: false
+    apiKey: ""
+    externalSecret:
+      enabled: true
+      remoteRefKey: llms/local-deep-research
+  persistence:
+    enabled: true
+    existingClaim: ""
+    # Single-node lab option: set a hostPath to have this chart create a static PV
+    # and bind the PVC to it (no StorageClass required).
+    # Example: /srv/orion/llms2/local-deep-research-data
+    hostPath: "/srv/orion/llms2/local-deep-research-data"
+    accessModes: ["ReadWriteOnce"]
+    size: 10Gi
+
+airflow:
+  enabled: true
+  image:
+    repository: apache/airflow
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 8080
+    targetPort: 8080
+    nodePort: 32083
+  config:
+    AIRFLOW__CORE__EXECUTOR: KubernetesExecutor
+    AIRFLOW__KUBERNETES_EXECUTOR__NAMESPACE: llms
+    AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+    AIRFLOW__KUBERNETES_EXECUTOR__WORKER_CONTAINER_REPOSITORY: apache/airflow
+    AIRFLOW__KUBERNETES_EXECUTOR__WORKER_CONTAINER_TAG: latest
+    AIRFLOW__KUBERNETES_EXECUTOR__IN_CLUSTER: "True"
+    AIRFLOW__KUBERNETES_EXECUTOR__POD_TEMPLATE_FILE: /opt/airflow/pod_templates/pod_template.yaml
+    AIRFLOW__KUBERNETES_EXECUTOR__DELETE_WORKER_PODS: "True"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+    # Used by airflow-ai-sdk / Execution API
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-web.llms.svc.cluster.local:8080/execution/"
+    AIRFLOW__WEBSERVER__BASE_URL: "http://airflow-web.llms.svc.cluster.local:8080"
+    # Enable basic auth for API clients (OpenClaw, scripts)
+    AIRFLOW__API__AUTH_BACKENDS: "airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session"
+  secrets:
+    # Airflow expects these K8s secrets to exist.
+    # When externalSecrets.enabled=true these are created from the secret manager.
+    # When USE_EXTERNAL_SECRETS=0 and you use `./start.sh`, these are created by the script
+    # `project/deploy/k8s/llms-secrets-airflow.sh` and should NOT be managed by Helm.
+    create: true
+    airflowSecrets:
+      name: airflow-secrets
+      # Optional: set to provide stable secrets without ExternalSecrets.
+      fernetKey: ""
+      webserverSecretKey: ""
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/airflow/airflow-secrets
+    # When ExternalSecrets isn't available, bootstrap secrets in-cluster using a Helm hook Job.
+    bootstrapJob:
+      enabled: false
+      image: bitnami/kubectl:1.34.1
+    jwt:
+      name: airflow-jwt
+      # Optional: set to provide a stable JWT secret without ExternalSecrets.
+      jwtSecret: ""
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/airflow/airflow-jwt
+    postgres:
+      name: airflow-postgres
+      # Optional: set to provide a stable DB password without ExternalSecrets.
+      password: ""
+      db: airflow
+      user: airflow
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/airflow/postgres
+    users:
+      name: airflow-users
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/airflow/users
+  persistence:
+    dags:
+      enabled: true
+      existingClaim: ""
+      # Match the original manifests: mount hostPath directly (no PVC/PV).
+      # Set `usePVC=true` if you want PVC-backed storage instead.
+      usePVC: false
+      hostPath: "/srv/orion/airflow-dags"
+      accessModes: ["ReadWriteOnce"]
+      size: 5Gi
+    logs:
+      enabled: true
+      existingClaim: ""
+      # Match the original manifests: mount hostPath directly (no PVC/PV).
+      usePVC: false
+      hostPath: "/srv/orion/airflow-logs"
+      accessModes: ["ReadWriteOnce"]
+      size: 10Gi
+  postgres:
+    enabled: true
+    image:
+      repository: postgres
+      tag: "16"
+      pullPolicy: IfNotPresent
+    persistence:
+      # Matches the original manifests.
+      hostPath: "/srv/orion/airflow-postgres"
+      accessModes: ["ReadWriteOnce"]
+      size: 10Gi
+    resources: {}
+  bootstrap:
+    enabled: true
+    adminUserKey: admin_username
+    adminPasswordKey: admin_password
+    adminEmailKey: admin_email
+    openclawUserKey: openclaw_username
+    openclawPasswordKey: openclaw_password
+    openclawEmailKey: openclaw_email
+
+openclaw:
+  enabled: true
+  image:
+    repository: openclaw
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 18789
+  persistence:
+    enabled: true
+    existingClaim: ""
+    # Match the original manifests: mount hostPath directly (no PVC/PV).
+    usePVC: false
+    hostPath: "/srv/orion/openclaw"
+    accessModes: ["ReadWriteOnce"]
+    size: 5Gi
+  secrets:
+    gatewayToken:
+      name: openclaw-secrets
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/openclaw/openclaw-secrets
+    config:
+      name: openclaw-config
+      key: openclaw.json
+      # Lab option: have Helm create the Secret instead of ExternalSecret.
+      create: false
+      contents: ""
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/openclaw/openclaw-config
+    airflowClient:
+      name: openclaw-airflow
+      externalSecret:
+        enabled: true
+        remoteRefKey: llms/openclaw/airflow
+  airflow:
+    enabled: true
+    apiBaseUrl: ""
+    dagsMountPath: "/airflow/dags"
+  networkPolicy:
+    enabled: true
+
+opencode:
+  enabled: true
+  image:
+    repository: ghcr.io/anomalyco/opencode
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3000
+  persistence:
+    enabled: true
+    existingClaim: ""
+    accessModes: ["ReadWriteOnce"]
+    size: 20Gi
+  networkPolicy:
+    enabled: true
+
+caddy:
+  enabled: true
+  image:
+    repository: caddy
+    tag: "2"
+    pullPolicy: IfNotPresent
+  service:
+    type: NodePort
+    port: 443
+    targetPort: 443
+    nodePort: 30443
+  hosts:
+    - openclaw.smol-kitten.local
+    - opencode.smol-kitten.local
+  tls:
+    mode: existingSecret # existingSecret | externalSecret | certManager
+    secretName: smol-kitten-local-tls
+    externalSecret:
+      enabled: false
+      remoteRefKey: llms/tls/smol-kitten-local
+    certManager:
+      enabled: false
+      issuerName: llms-selfsigned
+
+networkPolicies:
+  cilium:
+    enabled: true
+    # Common allowed FQDNs for OpenClaw and Airflow task pods.
+    allowedFQDNs:
+      - auth.openai.com
+      - api.openai.com
+      - chatgpt.com
+      - bootstrap.pypa.io
+      - pypi.org
+      - or9.ca
+      - nmode.ca

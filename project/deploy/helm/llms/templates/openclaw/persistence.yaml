@@ -1,0 +1,40 @@
+{{- if and .Values.openclaw.enabled .Values.openclaw.persistence.enabled (.Values.openclaw.persistence.usePVC | default false) (not .Values.openclaw.persistence.existingClaim) .Values.openclaw.persistence.hostPath }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "%s-openclaw-state-pv" (include "llms.fullname" .) | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.openclaw.persistence.size | quote }}
+  volumeMode: Filesystem
+  accessModes:
+    {{- toYaml .Values.openclaw.persistence.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: {{ .Values.openclaw.persistence.hostPath | quote }}
+---
+{{- end }}
+{{- if and .Values.openclaw.enabled .Values.openclaw.persistence.enabled (.Values.openclaw.persistence.usePVC | default false) (not .Values.openclaw.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openclaw-state
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.openclaw.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.openclaw.persistence.size | quote }}
+  {{- if .Values.openclaw.persistence.hostPath }}
+  storageClassName: ""
+  volumeName: {{ printf "%s-openclaw-state-pv" (include "llms.fullname" .) | quote }}
+  {{- else }}
+  {{- include "llms.storageClassName" . | nindent 2 }}
+  {{- end }}
+{{- end }}

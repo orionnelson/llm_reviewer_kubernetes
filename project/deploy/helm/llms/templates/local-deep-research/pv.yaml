@@ -1,0 +1,18 @@
+{{- if and .Values.localDeepResearch.enabled .Values.localDeepResearch.persistence.enabled (not .Values.localDeepResearch.persistence.existingClaim) .Values.localDeepResearch.persistence.hostPath }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "%s-local-deep-research-data-pv" (include "llms.fullname" .) | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.localDeepResearch.persistence.size | quote }}
+  volumeMode: Filesystem
+  accessModes:
+    {{- toYaml .Values.localDeepResearch.persistence.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: {{ .Values.localDeepResearch.persistence.hostPath | quote }}
+{{- end }}

@@ -1,0 +1,66 @@
+{{- if and .Values.airflow.enabled .Values.airflow.postgres.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-postgres
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: airflow-postgres
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-postgres
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  serviceName: airflow-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-postgres
+  template:
+    metadata:
+      labels:
+        app: airflow-postgres
+        app.kubernetes.io/name: "airflow-postgres"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: {{ printf "%s:%s" .Values.airflow.postgres.image.repository .Values.airflow.postgres.image.tag | quote }}
+          imagePullPolicy: {{ .Values.airflow.postgres.image.pullPolicy | quote }}
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: {{ .Values.airflow.secrets.postgres.name | quote }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["bash","-lc","pg_ctl -D /var/lib/postgresql/data -m fast stop || true"]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: pgdata
+          hostPath:
+            path: {{ required "airflow.postgres.persistence.hostPath is required when airflow.postgres.enabled=true" .Values.airflow.postgres.persistence.hostPath | quote }}
+            type: DirectoryOrCreate
+{{- end }}

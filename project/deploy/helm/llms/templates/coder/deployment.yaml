@@ -1,0 +1,56 @@
+{{- if .Values.coder.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coder-30b-q4km
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: coder-30b-q4km
+  template:
+    metadata:
+      labels:
+        app: coder-30b-q4km
+        # Hubble UI tends to display `app.kubernetes.io/name` as `name`.
+        # Since this chart deploys multiple apps, set the pod-level name per component.
+        app.kubernetes.io/name: "coder-30b-q4km"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: llama-server
+          image: {{ printf "%s:%s" .Values.coder.image.repository .Values.coder.image.tag | quote }}
+          imagePullPolicy: {{ .Values.coder.image.pullPolicy | quote }}
+          env:
+            {{- range $k, $v := .Values.coder.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            {{- toYaml .Values.coder.resources | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: models
+          {{- if (.Values.coder.persistence.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "coder-models" .Values.coder.persistence.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            # Match the original manifests: mount the model directory directly.
+            path: {{ required "coder.persistence.hostPath is required when coder.persistence.usePVC=false" .Values.coder.persistence.hostPath | quote }}
+            type: Directory
+          {{- end }}
+{{- end }}

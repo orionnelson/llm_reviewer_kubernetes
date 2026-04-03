@@ -1,0 +1,22 @@
+{{- if and .Values.localDeepResearch.enabled .Values.localDeepResearch.persistence.enabled (not .Values.localDeepResearch.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: local-deep-research-data
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.localDeepResearch.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.localDeepResearch.persistence.size | quote }}
+  {{- if .Values.localDeepResearch.persistence.hostPath }}
+  # For static hostPath PVs we bind explicitly and opt out of StorageClass.
+  storageClassName: ""
+  volumeName: {{ printf "%s-local-deep-research-data-pv" (include "llms.fullname" .) | quote }}
+  {{- else }}
+  {{- include "llms.storageClassName" . | nindent 2 }}
+  {{- end }}
+{{- end }}

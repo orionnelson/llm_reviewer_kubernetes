@@ -1,0 +1,22 @@
+{{- if and .Values.coder.enabled .Values.coder.persistence.enabled (.Values.coder.persistence.usePVC | default false) (not .Values.coder.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: coder-models
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.coder.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.coder.persistence.size | quote }}
+  {{- if .Values.coder.persistence.hostPath }}
+  # For static hostPath PVs we bind explicitly and opt out of StorageClass.
+  storageClassName: ""
+  volumeName: {{ printf "%s-coder-models-pv" (include "llms.fullname" .) | quote }}
+  {{- else }}
+  {{- include "llms.storageClassName" . | nindent 2 }}
+  {{- end }}
+{{- end }}

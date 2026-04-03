@@ -1,0 +1,84 @@
+{{- if .Values.airflow.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-pod-template
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+data:
+  pod_template.yaml: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      labels:
+        app: airflow-task
+        app.kubernetes.io/name: "airflow-task"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      serviceAccountName: airflow
+      restartPolicy: Never
+
+      securityContext:
+        runAsUser: 50000
+        runAsGroup: 0
+        fsGroup: 0
+        fsGroupChangePolicy: "OnRootMismatch"
+
+      initContainers:
+        - name: install-airflow-ai-sdk
+          image: {{ printf "%s:%s" .Values.airflow.image.repository .Values.airflow.image.tag | quote }}
+          imagePullPolicy: {{ .Values.airflow.image.pullPolicy | quote }}
+          command: ["bash","-lc"]
+          args:
+            - |
+              python -m pip install --no-cache-dir -t /opt/airflow/extra "airflow-ai-sdk[openai]"
+          volumeMounts:
+            - name: extra-python
+              mountPath: /opt/airflow/extra
+
+      containers:
+        - name: base
+          image: {{ printf "%s:%s" .Values.airflow.image.repository .Values.airflow.image.tag | quote }}
+          imagePullPolicy: {{ .Values.airflow.image.pullPolicy | quote }}
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+            - secretRef:
+                name: {{ .Values.airflow.secrets.airflowSecrets.name | quote }}
+            - secretRef:
+                name: {{ .Values.airflow.secrets.jwt.name | quote }}
+          env:
+            - name: PYTHONPATH
+              value: /opt/airflow/extra
+          volumeMounts:
+            - name: dags
+              mountPath: /opt/airflow/dags
+              readOnly: true
+            - name: logs
+              mountPath: /opt/airflow/logs
+            - name: extra-python
+              mountPath: /opt/airflow/extra
+
+      volumes:
+        - name: dags
+          {{- if (.Values.airflow.persistence.dags.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-dags" .Values.airflow.persistence.dags.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.dags.hostPath is required when airflow.persistence.dags.usePVC=false" .Values.airflow.persistence.dags.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: logs
+          {{- if (.Values.airflow.persistence.logs.usePVC | default false) }}
+          persistentVolumeClaim:
+            claimName: {{ default "airflow-logs" .Values.airflow.persistence.logs.existingClaim | quote }}
+          {{- else }}
+          hostPath:
+            path: {{ required "airflow.persistence.logs.hostPath is required when airflow.persistence.logs.usePVC=false" .Values.airflow.persistence.logs.hostPath | quote }}
+            type: DirectoryOrCreate
+          {{- end }}
+        - name: extra-python
+          emptyDir: {}
+{{- end }}
