@@ -1,0 +1,69 @@
+{{- if .Values.prAgent.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pr-agent-github-app
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pr-agent-github-app
+  template:
+    metadata:
+      labels:
+        app: pr-agent-github-app
+        # Hubble UI tends to display `app.kubernetes.io/name` as `name`.
+        # Since this chart deploys multiple apps, set the pod-level name per component.
+        app.kubernetes.io/name: "pr-agent-github-app"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      volumes:
+        - name: pr-agent-settings
+          secret:
+            secretName: {{ .Values.prAgent.secrets.k8sSecretName | quote }}
+            items:
+              - key: .secrets.toml
+                path: .secrets.toml
+        - name: pr-agent-config
+          configMap:
+            name: pr-agent-config
+            items:
+              - key: configuration.toml
+                path: configuration.toml
+      containers:
+        - name: pr-agent
+          image: {{ printf "%s:%s" .Values.prAgent.image.repository .Values.prAgent.image.tag | quote }}
+          imagePullPolicy: {{ .Values.prAgent.image.pullPolicy | quote }}
+          volumeMounts:
+            - name: pr-agent-settings
+              mountPath: /app/pr_agent/settings/.secrets.toml
+              subPath: .secrets.toml
+              readOnly: true
+            - name: pr-agent-config
+              mountPath: /app/pr_agent/settings/configuration.toml
+              subPath: configuration.toml
+              readOnly: true
+          env:
+            - name: OPENAI_API_BASE
+              value: {{ printf "http://coder-30b-q4km-svc.%s.svc.cluster.local:8000/v1" (include "llms.namespace" .) | quote }}
+            - name: PROVIDER
+              value: "github_app"
+            - name: LITELLM_TIMEOUT
+              value: {{ .Values.prAgent.config.aiTimeoutSeconds | quote }}
+            - name: LITELLM_API_TIMEOUT
+              value: {{ .Values.prAgent.config.aiTimeoutSeconds | quote }}
+            - name: GITHUB__RATELIMIT_RETRIES
+              value: "3"
+          ports:
+            - containerPort: 3000
+          resources:
+            requests:
+              cpu: "2"
+              memory: 256Mi
+            limits:
+              cpu: "3"
+              memory: 25Gi
+{{- end }}

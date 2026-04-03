@@ -1,0 +1,17 @@
+{{- if .Values.openclaw.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: openclaw-svc
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: openclaw
+  ports:
+    - name: http
+      port: {{ .Values.openclaw.service.port }}
+      targetPort: 18789
+  type: {{ .Values.openclaw.service.type | quote }}
+{{- end }}

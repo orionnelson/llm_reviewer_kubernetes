@@ -1,0 +1,6 @@
+apiVersion: v2
+name: llms
+description: LLM Reviewer Kubernetes stack (Airflow + OpenClaw + friends)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

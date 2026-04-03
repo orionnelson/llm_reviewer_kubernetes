@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAMESPACE="llms"
+NAMESPACE="${NAMESPACE:-${1:-llms}}"
 
 echo "[llms-secrets] Creating/updating Airflow secrets in namespace ${NAMESPACE}..."
 
@@ -26,17 +26,18 @@ kubectl -n "${NAMESPACE}" create secret generic airflow-postgres \
   --from-literal=POSTGRES_PASSWORD="${PG_PASSWORD}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl -n llms create secret generic airflow-jwt \
+kubectl -n "${NAMESPACE}" create secret generic airflow-jwt \
   --from-literal=JWT_SECRET="$(openssl rand -hex 64)" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 
 
+PG_HOST="airflow-postgres.${NAMESPACE}.svc.cluster.local"
+
 kubectl -n "${NAMESPACE}" create secret generic airflow-secrets \
   --from-literal=AIRFLOW__CORE__FERNET_KEY="${FERNET_KEY}" \
   --from-literal=AIRFLOW__WEBSERVER__SECRET_KEY="${WEBSERVER_SECRET_KEY}" \
-  --from-literal=AIRFLOW__DATABASE__SQL_ALCHEMY_CONN="postgresql+psycopg2://airflow:${PG_PASSWORD}@airflow-postgres.llms.svc.cluster.local:5432/airflow" \
+  --from-literal=AIRFLOW__DATABASE__SQL_ALCHEMY_CONN="postgresql+psycopg2://airflow:${PG_PASSWORD}@${PG_HOST}:5432/airflow" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 echo "[llms-secrets] Airflow secrets ready."
-

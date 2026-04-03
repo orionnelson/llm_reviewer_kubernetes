@@ -1,0 +1,69 @@
+{{- if .Values.localDeepResearch.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: local-deep-research
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: local-deep-research
+  template:
+    metadata:
+      labels:
+        app: local-deep-research
+        # Hubble UI tends to display `app.kubernetes.io/name` as `name`.
+        # Since this chart deploys multiple apps, set the pod-level name per component.
+        app.kubernetes.io/name: "local-deep-research"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      containers:
+        - name: local-deep-research
+          image: {{ printf "%s:%s" .Values.localDeepResearch.image.repository .Values.localDeepResearch.image.tag | quote }}
+          imagePullPolicy: {{ .Values.localDeepResearch.image.pullPolicy | quote }}
+          ports:
+            - name: http
+              containerPort: 5000
+          env:
+            - name: LDR_WEB_HOST
+              value: {{ .Values.localDeepResearch.env.LDR_WEB_HOST | quote }}
+            - name: LDR_WEB_PORT
+              value: {{ .Values.localDeepResearch.env.LDR_WEB_PORT | quote }}
+            - name: LDR_DATA_DIR
+              value: {{ .Values.localDeepResearch.env.LDR_DATA_DIR | quote }}
+
+            - name: LDR_SEARCH_ENGINE_WEB_SEARXNG_DEFAULT_PARAMS_INSTANCE_URL
+              value: {{ printf "http://searxng.%s.svc.cluster.local:8080" (include "llms.namespace" .) | quote }}
+
+            - name: LDR_LLM_PROVIDER
+              value: "openai_endpoint"
+            - name: LDR_LLM_OPENAI_ENDPOINT_URL
+              value: {{ printf "http://coder-30b-q4km-svc.%s.svc.cluster.local:8000/v1" (include "llms.namespace" .) | quote }}
+            - name: LDR_LLM_OPENAI_ENDPOINT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.localDeepResearch.secrets.k8sSecretName | quote }}
+                  key: LDR_LLM_OPENAI_ENDPOINT_API_KEY
+          volumeMounts:
+            - name: ldr-data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 45
+            periodSeconds: 20
+      volumes:
+        - name: ldr-data
+          persistentVolumeClaim:
+            claimName: {{ default "local-deep-research-data" .Values.localDeepResearch.persistence.existingClaim | quote }}
+{{- end }}

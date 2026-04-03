@@ -1,0 +1,23 @@
+{{- if .Values.prAgent.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pr-agent-config
+  namespace: {{ include "llms.namespace" . | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+data:
+  configuration.toml: |
+    [config]
+    model = {{ .Values.prAgent.config.model | quote }}
+    fallback_models = {{ .Values.prAgent.config.fallbackModels | toJson }}
+    custom_model_max_tokens = {{ .Values.prAgent.config.customModelMaxTokens }}
+    ai_timeout = {{ .Values.prAgent.config.aiTimeoutSeconds }}
+
+    [github]
+    deployment_type = "app"
+
+    [litellm_proxy]
+    custom_llm_provider = "openai"
+    api_base = {{ printf "http://coder-30b-q4km-svc.%s.svc.cluster.local:8000" (include "llms.namespace" .) | quote }}
+{{- end }}

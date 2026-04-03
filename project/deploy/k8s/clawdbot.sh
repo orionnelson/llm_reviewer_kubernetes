@@ -7,7 +7,7 @@ REF="66e33abd7b3f898610347fc95a9dec7a34687ce4"                        # pin to t
 WORKDIR="${WORKDIR:-/srv/orion/src}"
 REPO_DIR="${WORKDIR}/openclaw"
 IMAGE_NAME="openclaw:local"       # image name referenced by 50-openclaw.yaml
-NAMESPACE="llms"
+NAMESPACE="${NAMESPACE:-${1:-llms}}"
 
 RUN_UID="11001"
 RUN_GID="11001"
@@ -73,8 +73,8 @@ PY
 fi
 
 
-kubectl -n llms delete secret smol-kitten-local-tls --ignore-not-found
-kubectl -n llms create secret tls smol-kitten-local-tls \
+kubectl -n "${NAMESPACE}" delete secret smol-kitten-local-tls --ignore-not-found
+kubectl -n "${NAMESPACE}" create secret tls smol-kitten-local-tls \
   --cert=/home/orion/smol-kitten.local.crt \
   --key=/home/orion/smol-kitten.local.key
 
@@ -83,6 +83,7 @@ echo "[8/8] Apply manifests + status"
 kubectl apply -f 50-openclaw.yaml
 kubectl apply -f 51-opencode.yaml
 kubectl apply -f 52-llms-netpol-openclaw-opencode.yaml 2>/dev/null || true
+kubectl apply -f  53-openclaw-egress-openai.yaml 2>/dev/null || true
 kubectl apply -f 60-caddy-https.yaml
 kubectl -n "${NAMESPACE}" get pods -o wide
 kubectl -n "${NAMESPACE}" get svc -o wide

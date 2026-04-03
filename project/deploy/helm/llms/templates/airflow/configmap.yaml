@@ -1,0 +1,20 @@
+{{- if .Values.airflow.enabled }}
+{{- $ns := include "llms.namespace" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-config
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "llms.labels" . | nindent 4 }}
+data:
+  # Keep these in sync with the namespace this chart is installed into.
+  AIRFLOW__KUBERNETES_EXECUTOR__NAMESPACE: {{ $ns | quote }}
+  AIRFLOW__CORE__EXECUTION_API_SERVER_URL: {{ printf "http://airflow-web.%s.svc.cluster.local:8080/execution/" $ns | quote }}
+  AIRFLOW__WEBSERVER__BASE_URL: {{ printf "http://airflow-web.%s.svc.cluster.local:8080" $ns | quote }}
+  {{- range $k, $v := .Values.airflow.config }}
+  {{- if and (ne $k "AIRFLOW__KUBERNETES_EXECUTOR__NAMESPACE") (ne $k "AIRFLOW__CORE__EXECUTION_API_SERVER_URL") (ne $k "AIRFLOW__WEBSERVER__BASE_URL") }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}
