@@ -27,9 +27,9 @@ CONTAINERD_NS="${CONTAINERD_NS:-k8s.io}"
 need_cmd() { command -v "$1" >/dev/null 2>&1; }
 
 echo "[1/8] HostPath dirs + ownership (uid/gid ${RUN_UID}:${RUN_GID})"
-sudo mkdir -p "${OPENCLAW_HOSTDIR}" "${OPENCODE_CFG}" "${OPENCODE_WS}"
-sudo chown -R "${RUN_UID}:${RUN_GID}" "${OPENCLAW_HOSTDIR}" "/srv/orion/opencode"
-sudo chmod 750 "${OPENCLAW_HOSTDIR}" "/srv/orion/opencode"
+mkdir -p "${OPENCLAW_HOSTDIR}" "${OPENCODE_CFG}" "${OPENCODE_WS}"
+chown -R "${RUN_UID}:${RUN_GID}" "${OPENCLAW_HOSTDIR}" "/srv/orion/opencode"
+chmod 750 "${OPENCLAW_HOSTDIR}" "/srv/orion/opencode"
 
 echo "[2/8] Clone/update official OpenClaw repo"
 mkdir -p "${WORKDIR}"

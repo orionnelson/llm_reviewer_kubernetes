@@ -17,7 +17,7 @@ if [[ -z "${FERNET_KEY}" ]]; then
 fi
 
 WEBSERVER_SECRET_KEY="$(openssl rand -hex 32)"
-PG_PASSWORD="$(openssl rand -base64 24 | tr -d '\n' | tr '+/' 'Aa')"
+PG_PASSWORD="$(openssl rand -base64 24 | tr -d '\n' | tr -d '+/' | tr 'a-z' 'A-Z')"
 
 kubectl -n "${NAMESPACE}" create secret generic airflow-postgres \
   --from-literal=POSTGRES_DB=airflow \
